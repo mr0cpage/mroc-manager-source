@@ -6,18 +6,17 @@ import { makePublicId } from "@/lib/publicId";
 export const dynamic = "force-dynamic";
 type LinkRow = {
   license_id: string;
-  short_url: string;
+  short_url: string | null;
   created_at: string;
   public_id: string | null;
   source: string | null;
+  status: "pending" | "ready" | "failed";
 };
 function isHttpUrl(value: string) {
   try { const url = new URL(value); return url.protocol === "https:" || url.protocol === "http:"; }
   catch { return false; }
 }
 
-// Admin-only inventory. GET never calls a shortlink provider itself (Link4m
-// generation is a separate endpoint); it only reads what's already stored.
 export async function GET(request: NextRequest) {
   const gate = await requireAdmin();
   if (gate.response) return gate.response;
@@ -27,11 +26,12 @@ export async function GET(request: NextRequest) {
   const origin = resolveSiteOrigin(request);
   const [{ data: keys, error: keyError }, { data: links, error: linkError }] = await Promise.all([
     db.from("license_keys").select("id,key,status,created_at,expires_at").order("created_at", { ascending: false }),
-    db.from("license_shortlinks").select("license_id,short_url,created_at,public_id,source"),
+    db.from("license_shortlinks").select("license_id,short_url,created_at,public_id,source,status"),
   ]);
   if (keyError) return NextResponse.json({ error: keyError.message }, { status: 500 });
   if (linkError) return NextResponse.json({ error: linkError.message }, { status: 500 });
-  const keyList = (keys ?? []) as Array<{ id: string; key: string; status: string; created_at: string; expires_at: string | null }> ;
+
+  const keyList = (keys ?? []) as Array<{ id: string; key: string; status: string; created_at: string; expires_at: string | null }>;
   const linkList = (links ?? []) as LinkRow[];
   const linkMap = new Map<string, LinkRow>(linkList.map((row) => [row.license_id, row]));
   let rows = keyList.map((key) => {
@@ -40,9 +40,10 @@ export async function GET(request: NextRequest) {
       ...key,
       short_url: link?.short_url ?? null,
       shortlink_created_at: link?.created_at ?? null,
-      shortlink_status: link ? "linked" : "unlinked",
+      shortlink_status: link?.status === "ready" ? "linked" : link ? "unlinked" : "unlinked",
+      generation_status: link?.status ?? null,
       source: link?.source ?? null,
-      key_page_url: link?.public_id ? `${origin}/key/${link.public_id}` : null,
+      key_page_url: link?.status === "ready" && link.public_id ? `${origin}/key/${link.public_id}` : null,
     };
   });
   if (q) rows = rows.filter((row) => String(row.key).toUpperCase().includes(q));
@@ -50,13 +51,13 @@ export async function GET(request: NextRequest) {
   if (status === "unlinked") rows = rows.filter((row) => row.shortlink_status === "unlinked");
   return NextResponse.json({ rows, stats: {
     total: keys?.length ?? 0,
-    linked: (keys ?? []).filter((key) => linkMap.has(key.id)).length,
+    linked: linkList.filter((row) => row.status === "ready").length,
     unlinked: (keys ?? []).filter((key) => !linkMap.has(key.id)).length,
+    processing_or_failed: linkList.filter((row) => row.status !== "ready").length,
   } });
 }
 
-// Import already-created short URLs. Existing links are never overwritten.
-// Input: { records: [{ license_key, short_url }] }
+// Import already-created short URLs. Any existing reservation/link is skipped.
 export async function POST(request: NextRequest) {
   const gate = await requireAdmin();
   if (gate.response) return gate.response;
@@ -84,7 +85,16 @@ export async function POST(request: NextRequest) {
   const { data: existing, error: existingError } = await db.from("license_shortlinks").select("license_id").in("license_id", ids);
   if (existingError) return NextResponse.json({ error: existingError.message }, { status: 500 });
   const existingIds = new Set<string>((existing ?? []).map((row: { license_id: string }) => row.license_id));
-  const inserts = [...unique.entries()].filter(([key]) => !existingIds.has(keyMap.get(key)!)).map(([key, short_url]) => ({ license_id: keyMap.get(key)!, short_url, public_id: makePublicId(), source: "manual", created_by: gate.admin!.user.id }));
+  const inserts = [...unique.entries()]
+    .filter(([key]) => !existingIds.has(keyMap.get(key)!))
+    .map(([key, short_url]) => ({
+      license_id: keyMap.get(key)!,
+      short_url,
+      public_id: makePublicId(),
+      status: "ready",
+      source: "manual",
+      created_by: gate.admin!.user.id,
+    }));
   if (inserts.length) {
     const { error } = await db.from("license_shortlinks").insert(inserts);
     if (error) return NextResponse.json({ error: error.message, inserted: 0, skipped: existingIds.size }, { status: 409 });
