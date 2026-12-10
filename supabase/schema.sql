@@ -1,0 +1,5 @@
+-- For FRESH or EXISTING projects, run:
+--   migrations/001_multi_product_license.sql
+-- in the Supabase SQL Editor.
+--
+-- That file is additive and safe for production data.

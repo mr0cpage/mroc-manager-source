@@ -1,0 +1,304 @@
+================================================================================
+MR0C LICENSE MANAGER — AI / DEVELOPER INTEGRATION GUIDE
+Version: 2.0
+================================================================================
+
+This document is intended to be given to an AI assistant (Grok, Claude, ChatGPT,
+Cursor, etc.) or a human developer who needs to integrate license validation
+into a new product (website, browser extension, desktop app, mobile app, etc.).
+
+--------------------------------------------------------------------------------
+1. OVERVIEW
+--------------------------------------------------------------------------------
+
+MR0C License Manager is a multi-product license system.
+
+- Each product has its own unique product_id (e.g. mr0c-extension, mr0c-website).
+- Admin creates products in the Manager dashboard BEFORE integrating a new app.
+- One License Key can be entitled for one or many products.
+- License duration starts only on the FIRST successful activation, not when the
+  Admin creates the key.
+- Device limits are enforced on the server.
+- Clients must NEVER trust their own clock or invent a "valid" response when the
+  server rejects the key.
+
+Base URL (production):
+  https://mrocmanager.vercel.app
+
+Validation endpoint:
+  POST https://mrocmanager.vercel.app/api/license/validate
+
+--------------------------------------------------------------------------------
+2. PRODUCT SETUP (ADMIN)
+--------------------------------------------------------------------------------
+
+Before integrating a product:
+
+1. Log in to MR0C License Manager as Admin.
+2. Open the "Products" page.
+3. Create a product with:
+   - Display name (e.g. "MR0C Firefox Extension")
+   - product_id (e.g. "mr0c-extension") — lowercase, letters/numbers/hyphen only
+4. Ensure the product is Active.
+5. When creating License Keys, select this product (and any others) so the key
+   is entitled for it.
+
+Never hardcode a product list in client code. Always use the product_id that
+Admin created in the Manager.
+
+--------------------------------------------------------------------------------
+3. REQUEST FORMAT
+--------------------------------------------------------------------------------
+
+HTTP method: POST
+Content-Type: application/json
+
+Body (JSON):
+
+{
+  "key": "MR0C-XXXXXX-XXXXXX-XXXXXX",
+  "product_id": "mr0c-extension",
+  "device_id": "UNIQUE_STABLE_DEVICE_ID",
+  "device_name": "Optional human-readable name"
+}
+
+Field rules:
+
+- key (required): the license key string. Server normalizes to uppercase.
+- product_id (required): must match an existing active product in Manager.
+- device_id (required): stable unique ID for this installation/device.
+  Must remain the same across app restarts for the same device.
+  Max length 128 characters.
+- device_name (optional): display name, max ~80 characters.
+
+Do NOT send expires_at, activated_at, status, or any entitlement data from the
+client. The server decides everything from the database.
+
+--------------------------------------------------------------------------------
+4. RESPONSE FORMAT
+--------------------------------------------------------------------------------
+
+Success (HTTP 200):
+
+{
+  "valid": true,
+  "message": "License valid",
+  "expires_at": "2027-01-15T10:30:00.000Z",   // or null if permanent
+  "product_id": "mr0c-extension",
+  "activated_at": "2026-12-10T08:00:00.000Z",
+  "is_permanent": false,
+  "device_limit": 2
+}
+
+Failure (HTTP 400 / 403 / 500):
+
+{
+  "valid": false,
+  "message": "Human-readable reason",
+  "code": "expired" | "revoked" | "device_limit" | "product_not_entitled"
+         | "product_not_found" | "product_disabled" | "not_found"
+         | "missing_params" | "server_error" | ...
+}
+
+Always check the boolean field "valid". Do not assume success from HTTP status
+alone, but treat non-2xx as failure as well.
+
+--------------------------------------------------------------------------------
+5. VALIDATION RULES (SERVER)
+--------------------------------------------------------------------------------
+
+On every validate request the server checks, in order:
+
+1. Key exists.
+2. Key status is active (not revoked/locked).
+3. product_id exists and is active.
+4. Key is entitled for this product_id (many-to-many).
+5. If key has never been activated:
+   - Set activated_at = now
+   - Compute expires_at = now + duration (or null if permanent)
+6. If expired → reject.
+7. If device_id is new:
+   - Count existing devices
+   - Reject if count >= device_limit
+   - Otherwise register the device
+8. If device_id already registered → allow and update last_seen_at.
+
+First activation is atomic (row lock) so concurrent first requests cannot
+bypass the device limit or double-start the clock.
+
+--------------------------------------------------------------------------------
+6. STABLE device_id
+--------------------------------------------------------------------------------
+
+You MUST generate a device_id that is stable for the lifetime of the
+installation. Examples:
+
+Browser / Web:
+  - Store a UUID in localStorage or IndexedDB under a fixed key.
+  - If missing, generate crypto.randomUUID() and save it.
+
+Firefox / Chrome Extension:
+  - Use browser.storage.local to store a generated UUID.
+  - Do not regenerate on every start.
+
+Desktop (Electron / Tauri / native):
+  - Prefer a machine-bound ID (e.g. hashed hardware UUID) or
+  - A UUID written to the app user data directory on first run.
+
+Never use:
+  - Random value on every request
+  - User-editable fields alone
+  - Values that change after app update
+
+--------------------------------------------------------------------------------
+7. WHEN TO VALIDATE
+--------------------------------------------------------------------------------
+
+Recommended flow:
+
+1. On app startup (or when user enters a key).
+2. Periodically (e.g. every few hours) while the app is running — optional.
+3. Before premium features if offline grace is not implemented.
+
+If validation fails:
+
+- Show the server "message" (or a mapped user-friendly text).
+- Disable premium features.
+- Offer a way to re-enter or contact support.
+- Do NOT silently treat the license as valid.
+
+Offline grace (optional product decision):
+
+- You may cache the last successful response (expires_at, validated_at)
+  and allow limited offline use until expires_at.
+- When online again, always re-validate with the server.
+- Never extend offline grace beyond server-reported expires_at.
+
+--------------------------------------------------------------------------------
+8. ERROR HANDLING (USER-FACING)
+--------------------------------------------------------------------------------
+
+Map common codes:
+
+  not_found / missing_params  → "License key không hợp lệ."
+  revoked                     → "License đã bị khóa."
+  expired                     → "License đã hết hạn."
+  device_limit                → "Đã đạt giới hạn thiết bị."
+  product_not_entitled        → "License không áp dụng cho sản phẩm này."
+  product_disabled            → "Sản phẩm đang tạm ngưng."
+  server_error                → "Không kết nối được máy chủ license. Thử lại sau."
+
+Always prefer server "message" when present.
+
+--------------------------------------------------------------------------------
+9. SECURITY RULES (MANDATORY)
+--------------------------------------------------------------------------------
+
+1. NEVER put SUPABASE_SERVICE_ROLE_KEY (or any secret) in client / extension /
+   desktop code. The validate API is public and uses the license key itself
+   as the credential.
+
+2. NEVER fake a successful validation when the server returns valid:false.
+   Doing so defeats the entire system.
+
+3. NEVER trust client-supplied expires_at, status, or product list for
+   security decisions. Only the server response matters.
+
+4. Do not expose Admin dashboard credentials in product code.
+
+5. Use HTTPS only.
+
+6. Rate-limit validation calls reasonably (avoid hammering the endpoint).
+
+--------------------------------------------------------------------------------
+10. TYPESCRIPT EXAMPLE (fetch)
+--------------------------------------------------------------------------------
+
+const LICENSE_API = "https://mrocmanager.vercel.app/api/license/validate";
+const PRODUCT_ID = "mr0c-extension"; // must match Admin product_id
+
+async function getOrCreateDeviceId(): Promise<string> {
+  const KEY = "mroc_device_id";
+  let id = localStorage.getItem(KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(KEY, id);
+  }
+  return id;
+}
+
+export type LicenseResult = {
+  valid: boolean;
+  message?: string;
+  code?: string;
+  expires_at?: string | null;
+  is_permanent?: boolean;
+};
+
+export async function validateLicense(licenseKey: string): Promise<LicenseResult> {
+  const device_id = await getOrCreateDeviceId();
+  const device_name = navigator.userAgent.slice(0, 80);
+
+  const res = await fetch(LICENSE_API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      key: licenseKey.trim(),
+      product_id: PRODUCT_ID,
+      device_id,
+      device_name,
+    }),
+  });
+
+  const data = await res.json().catch(() => ({
+    valid: false,
+    message: "Invalid server response",
+    code: "server_error",
+  }));
+
+  if (!res.ok && data.valid !== true) {
+    return {
+      valid: false,
+      message: data.message || "License validation failed",
+      code: data.code || "server_error",
+    };
+  }
+
+  return data as LicenseResult;
+}
+
+// Usage on startup:
+// const result = await validateLicense(userEnteredKey);
+// if (!result.valid) showError(result.message);
+
+--------------------------------------------------------------------------------
+11. ADDING A BRAND-NEW PRODUCT (CHECKLIST)
+--------------------------------------------------------------------------------
+
+[ ] Admin creates product in Manager (name + product_id).
+[ ] Note the exact product_id string.
+[ ] In the new product codebase, set PRODUCT_ID to that value.
+[ ] Implement stable device_id storage.
+[ ] Call POST /api/license/validate on startup / key entry.
+[ ] Handle valid:false cases and show clear errors.
+[ ] Never ship service-role keys or admin passwords.
+[ ] Test with a key entitled only for this product.
+[ ] Test device limit by registering multiple devices.
+[ ] Test first activation starts the clock (expires_at appears after first use).
+
+--------------------------------------------------------------------------------
+12. ADMIN RENEWAL BEHAVIOR (FOR REFERENCE)
+--------------------------------------------------------------------------------
+
+When Admin extends a key:
+
+- Not yet activated → only the granted duration is updated; still starts on first use.
+- Active and not expired → time is added to the current expires_at.
+- Already expired → extension is calculated from "now".
+- Permanent → expires_at is null.
+
+Clients should always re-validate to pick up new expiry.
+
+--------------------------------------------------------------------------------
+END OF GUIDE
+================================================================================
