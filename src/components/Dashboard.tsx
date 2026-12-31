@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/browser";
+import GetkeyCustomPanel from "@/components/GetkeyCustomPanel";
 import type { LicenseKey, Product } from "@/lib/types";
 import { formatDuration } from "@/lib/types";
 import {
@@ -32,9 +33,10 @@ import {
   Power,
   ShieldOff,
   Link2,
+  Gift,
 } from "lucide-react";
 
-type Tab = "overview" | "keys" | "products" | "devices" | "bulk" | "guide" | "shortlinks";
+type Tab = "overview" | "keys" | "products" | "devices" | "bulk" | "guide" | "shortlinks" | "getkey-custom";
 
 type DeviceRow = {
   id: string;
@@ -906,6 +908,13 @@ export default function Dashboard() {
         </button>
         <button
           type="button"
+          className={"nav" + (tab === "getkey-custom" ? " active" : "")}
+          onClick={() => navTo("getkey-custom")}
+        >
+          <Gift size={17} /> Getkey Custom
+        </button>
+        <button
+          type="button"
           className={"nav" + (tab === "guide" ? " active" : "")}
           onClick={() => navTo("guide")}
         >
@@ -931,7 +940,9 @@ export default function Dashboard() {
         <header className="topbar">
           <div>
             <p className="eyebrow">
-              {tab === "shortlinks"
+              {tab === "getkey-custom"
+                ? "GETKEY / PUBLIC DELIVERY"
+                : tab === "shortlinks"
                 ? "LINKS / INVENTORY"
                 : tab === "products"
                 ? "CATALOG / PRODUCTS"
@@ -944,7 +955,9 @@ export default function Dashboard() {
                       : "OVERVIEW / LICENSES"}
             </p>
             <h1>
-              {tab === "shortlinks"
+              {tab === "getkey-custom"
+                ? "Getkey Custom"
+                : tab === "shortlinks"
                 ? "Shortlink Manager"
                 : tab === "products"
                 ? "Quản lý sản phẩm"
@@ -1966,6 +1979,8 @@ export default function Dashboard() {
               </div>
             </>
           )}
+
+          {tab === "getkey-custom" && <GetkeyCustomPanel />}
 
           {/* ---------- DEVICE MANAGER ---------- */}
           {tab === "devices" && (
