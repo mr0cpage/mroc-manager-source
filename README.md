@@ -142,3 +142,16 @@ Add `LINK4M_API_TOKEN` (and optionally `NEXT_PUBLIC_SITE_URL`) in Vercel → Pro
 - `.env.example` — added `LINK4M_API_TOKEN`, `NEXT_PUBLIC_SITE_URL`
 
 **Not run in this environment:** `npm install`, `npm run build`, and `next lint` require network access to fetch packages, which wasn't available here. Please run them locally or in CI before deploying — the usual `npm install && npm run build` — to confirm there are no type errors in your exact dependency versions.
+
+## Getkey Custom
+
+Run `supabase/migrations/005_getkey_custom.sql` once in the same Supabase project used by both MR0C SV Key and the public `M_HUBgetkey` website.
+
+After deployment, sign in to MR0C SV Key as an admin and open **Getkey Custom** in the sidebar. From there the owner can:
+
+- Enable or disable the public GETKEY site.
+- Choose **Link4M** mode (randomly return an existing `license_shortlinks` row whose `source = 'link4m'`).
+- Choose **Key Free** mode (return only enabled keys explicitly placed in `getkey_free_pool`).
+- Add an existing SV Key License Key to the public free pool, enable/disable it, or remove it from the pool. Removing it does not delete the underlying License Key.
+
+The public `M_HUBgetkey` website is intentionally user-facing only. It has no owner dashboard or owner configuration API; it reads the shared settings and free-key allowlist from Supabase on the server. Keep `SUPABASE_SERVICE_ROLE_KEY` server-only in both deployments.
