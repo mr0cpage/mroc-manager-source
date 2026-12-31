@@ -98,12 +98,12 @@ export default function GetkeyCustomPanel() {
     <div className="stack">
       <section className="panel">
         <div className="panel-head">
-          <div><h2>Getkey Custom</h2><p className="muted">Cấu hình cách website GETKEY phân phối Key cho người dùng.</p></div>
+          <div><h3>Getkey Custom</h3><p className="muted">Cấu hình cách website GETKEY phân phối Key cho người dùng.</p></div>
           <button type="button" className="secondary" onClick={load} disabled={loading || busy}><RefreshCw size={15}/> Làm mới</button>
         </div>
         {loading ? <div className="empty">Đang tải cấu hình...</div> : (
           <>
-            <div className="stat-grid">
+            <div className="stats">
               <div className="stat"><div className="stat-icon"><Power size={18}/></div><span>Website GETKEY</span><strong>{settings.enabled ? "Đang bật" : "Đang tắt"}</strong></div>
               <div className="stat"><div className="stat-icon green"><Gift size={18}/></div><span>Chế độ hiện tại</span><strong>{settings.mode === "link4m" ? "Link4M" : "Key Free"}</strong></div>
               <div className="stat"><div className="stat-icon orange"><ShieldCheck size={18}/></div><span>Key Free được duyệt</span><strong>{keys.filter(k => k.enabled).length}</strong></div>
@@ -127,8 +127,8 @@ export default function GetkeyCustomPanel() {
       </section>
 
       <section className="panel">
-        <div className="panel-head"><div><h2><Gift size={18}/> Danh sách Key Free công khai</h2><p className="muted">Chỉ các Key được thêm tại đây mới có thể được website GETKEY phát hành ở chế độ Key Free.</p></div></div>
-        <form className="inline-form" onSubmit={addKey}>
+        <div className="panel-head"><div><h3><Gift size={18}/> Danh sách Key Free công khai</h3><p className="muted">Chỉ các Key được thêm tại đây mới có thể được website GETKEY phát hành ở chế độ Key Free.</p></div></div>
+        <form className="form-grid" style={{ marginBottom: 16 }} onSubmit={addKey}>
           <input value={newKey} onChange={e => setNewKey(e.target.value)} placeholder="Nhập License Key đã tồn tại trong SV Key" />
           <button className="primary" type="submit" disabled={busy || !newKey.trim()}><Plus size={15}/> Thêm Key</button>
         </form>
@@ -139,8 +139,8 @@ export default function GetkeyCustomPanel() {
             <tbody>
               {keys.map(item => <tr key={item.license_key}>
                 <td className="mono">{item.license_key}</td>
-                <td><span className={"status " + (item.enabled ? "active" : "revoked")}>{item.enabled ? "Được phép" : "Đã tắt"}</span></td>
-                <td><div className="row-actions">
+                <td><span className={"badge " + (item.enabled ? "active" : "revoked")}>{item.enabled ? "Được phép" : "Đã tắt"}</span></td>
+                <td><div className="actions">
                   <button type="button" className="secondary" disabled={busy} onClick={() => toggleKey(item)}>{item.enabled ? "Tắt" : "Bật"}</button>
                   <button type="button" className="danger" disabled={busy} onClick={() => removeKey(item)}><Trash2 size={14}/> Gỡ</button>
                 </div></td>
